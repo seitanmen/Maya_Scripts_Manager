@@ -114,7 +114,8 @@ with open(script_path, encoding='utf-8') as f:
     所有者情報は各スクリプト項目の追加フィールド `exportOwner` なので、
     旧バージョンでもそのまま読み込めます。
   - 読み込みも同じダイアログで選びます（ファイルをダブルクリックでもすぐ読み込み）。
-    同名のスクリプトは上書きせずスキップします。
+    同名で内容が違うスクリプトは「更新 / スキップ / すべて更新」を選べます（同じ内容なら何もしません）。
+  - アイコンを指定しないで登録・読み込みしたスクリプトには、Maya 標準アイコン（`commandButton.png`）が入ります。
 
 ---
 
@@ -185,7 +186,10 @@ lives only in `.env`, never in the repository.
   extra `exportOwner` field inside each script entry, so older versions can
   still import the file.
 - *Import List* uses the same dialog (double-click a file to import it right
-  away). Scripts whose names already exist are skipped, not overwritten.
+  away). For a script whose name already exists with different contents you
+  choose *Update*, *Skip* or *Update All*; identical ones are left alone.
+- A script registered or imported without an icon gets Maya's default
+  `commandButton.png`.
 
 Note: `repo/*.json` (script data) and runtime icons are not tracked in this repo;
 they live in the distribution `repo/` folder and are brought in via Import.

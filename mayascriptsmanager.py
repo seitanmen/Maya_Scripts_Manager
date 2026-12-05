@@ -69,9 +69,17 @@ STRINGS = {
 
     "import_ok_title":   {"ja": "インポート成功",                 "en": "Import Complete"},
     "import_ok_msg":     {"ja": "{} からインポートしました。\n"
-                                "追加: {} 件 / スキップ（同名のため）: {} 件",
+                                "追加: {} 件 / 更新: {} 件 / スキップ: {} 件 / 変更なし: {} 件",
                           "en": "Imported from {}.\n"
-                                "Added: {} / Skipped (same name): {}"},
+                                "Added: {} / Updated: {} / Skipped: {} / Unchanged: {}"},
+    "import_dup_title":  {"ja": "同名のスクリプト",               "en": "Same Name"},
+    "import_dup_msg":    {"ja": "「{}」は既に登録されていて、内容が違います。\n"
+                                "読み込むファイルの内容で更新しますか？",
+                          "en": "\"{}\" is already registered with different contents.\n"
+                                "Update it with the imported one?"},
+    "btn_update":        {"ja": "更新",                           "en": "Update"},
+    "btn_skip":          {"ja": "スキップ",                       "en": "Skip"},
+    "btn_update_all":    {"ja": "すべて更新",                     "en": "Update All"},
     "import_err_title":  {"ja": "インポートエラー",               "en": "Import Error"},
     "import_err_msg":    {"ja": "スクリプトの読み込みエラー: {}",
                           "en": "Failed to import scripts: {}"},
@@ -460,7 +468,7 @@ class MayaScriptsManagerUI:
             "content": scriptContent,
             "doubleClickContent": doubleClickContent,  # ダブルクリック時に実行（任意）
             "tooltips": scriptTooltips,
-            "icon": iconPath,
+            "icon": self.defaultIcon(iconPath),
             "type": scriptType  # "mel" または "python"
         }
 
@@ -651,6 +659,24 @@ class MayaScriptsManagerUI:
             self.highlightSelected(self.selectedScriptName)
         else:
             self.selectedScriptName = None
+
+    DEFAULT_ICON = "commandButton.png"  # Maya 標準のシェルフアイコン
+
+    def defaultIcon(self, iconPath):
+        """アイコン未指定なら Maya 標準アイコンを返す（登録・インポート時に保存する値）。"""
+        return iconPath.strip() if iconPath and iconPath.strip() else self.DEFAULT_ICON
+
+    def askUpdate(self, name):
+        """同名スクリプトの扱いを聞く。"update" / "skip" / "all" を返す。"""
+        upd, skip, allb = self.tr("btn_update"), self.tr("btn_skip"), self.tr("btn_update_all")
+        answer = cmds.confirmDialog(
+            title=self.tr("import_dup_title"),
+            message=self.tr("import_dup_msg", name),
+            button=[upd, skip, allb],
+            defaultButton=upd,
+            cancelButton=skip,
+            dismissString=skip)
+        return {upd: "update", allb: "all"}.get(answer, "skip")
 
     def resolveIcon(self, iconPath):
         """アイコンのパスを解決する。
@@ -1002,33 +1028,52 @@ class MayaScriptsManagerUI:
                 with open(importPath[0], 'r', encoding='utf-8') as f:
                     imported_scripts = json.load(f)
 
-                # 既存のスクリプトに追加（上書きを避けるため）
-                added = 0
-                skipped = 0
+                # 同名で内容が違うものは「更新 / スキップ / すべて更新」を選ばせる
+                added = updated = skipped = same = 0
+                updateAll = False
                 for name, content in imported_scripts.items():
                     if not isinstance(content, dict):
                         continue  # スクリプト項目でないものは無視
-                    if name in self.Scripts:
-                        skipped += 1
-                        continue
                     # 旧JSON互換: 新キーが無ければ空文字で補完
-                    self.Scripts[name] = {
+                    entry = {
                         "content": content.get("content", ""),
                         "doubleClickContent": content.get("doubleClickContent", ""),
                         "tooltips": content.get("tooltips", ""),
                         "icon": content.get("icon", ""),
                         "type": content.get("type", "")
                     }
+                    old = self.Scripts.get(name)
+                    if old is not None:
+                        # 読み込み側にアイコンが無ければ、今のアイコンを引き継ぐ
+                        if not entry["icon"]:
+                            entry["icon"] = old.get("icon", "")
+                        entry["icon"] = self.defaultIcon(entry["icon"])
+                        # アイコン未指定の既存分は標準アイコン扱いで比べる
+                        old["icon"] = self.defaultIcon(old.get("icon", ""))
+                        if all(old.get(k, "") == v for k, v in entry.items()):
+                            same += 1
+                            continue
+                        if not updateAll:
+                            answer = self.askUpdate(name)
+                            if answer == "all":
+                                updateAll = True
+                            elif answer != "update":
+                                skipped += 1
+                                continue
+                        self.Scripts[name] = entry
+                        updated += 1
+                        continue
+                    entry["icon"] = self.defaultIcon(entry["icon"])
+                    self.Scripts[name] = entry
                     added += 1
 
                 self.saveScripts()
                 self.refreshScriptList()
 
-                # 同名はスキップするため、件数を出さないと「読み込んだのに
-                # 増えない」ように見える
+                # 件数を出さないと「読み込んだのに変わらない」ように見える
                 cmds.confirmDialog(
                     title=self.tr("import_ok_title"),
-                    message=self.tr("import_ok_msg", importPath[0], added, skipped))
+                    message=self.tr("import_ok_msg", importPath[0], added, updated, skipped, same))
             except Exception as e:
                 cmds.confirmDialog(title=self.tr("import_err_title"),
                                    message=self.tr("import_err_msg", str(e)))
